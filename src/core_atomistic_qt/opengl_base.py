@@ -258,17 +258,36 @@ class GuiOpenGLBase(QOpenGLWidget):
         model = gl.glGetDoublev(gl.GL_MODELVIEW_MATRIX)
         proj = gl.glGetDoublev(gl.GL_PROJECTION_MATRIX)
         view = gl.glGetIntegerv(gl.GL_VIEWPORT)
-        win_y = int(float(view[3]) - float(y))
-        z = gl.glReadPixels(x, win_y, 1, 1, gl.GL_DEPTH_COMPONENT, gl.GL_FLOAT)
-        # print('z = ', z)
-        point = glu.gluUnProject(x, y, z, model, proj, view)
-        al = math.pi * self.rotation_angles[0] / 180
-        # !!! Why ????
-        bet = 0  # math.pi * self.rotation_angles[1] / 180
-        gam = math.pi * self.rotation_angles[2] / 180
-        point = self.rotate_un_vector(np.array(point), al, bet, gam)
-        point = self.rotate_vector(np.array(point), al, bet, gam)
-        return point
+
+        # Convert Qt coordinates to OpenGL framebuffer coordinates
+        win_x = int(view[0]) + int(
+            x * view[2] / max(self.width(), 1)
+        )
+        win_y = int(view[1] + view[3]) - 1 - int(
+            y * view[3] / max(self.height(), 1)
+        )
+
+        # Read depth buffer
+        z = gl.glReadPixels(
+            win_x,
+            win_y,
+            1,
+            1,
+            gl.GL_DEPTH_COMPONENT,
+            gl.GL_FLOAT
+        )
+
+        # Convert window coordinates to object coordinates
+        point = glu.gluUnProject(
+            float(win_x) + 0.5,
+            float(win_y) + 0.5,
+            float(np.asarray(z).item()),
+            model,
+            proj,
+            view
+        )
+
+        return np.asarray(point, dtype=float)
 
     @staticmethod
     def get_screen_coords(x, y, z):
@@ -661,6 +680,8 @@ class GuiOpenGLBase(QOpenGLWidget):
                     gl.glCallList(self.object + 7)  # Axes
         except Exception as exc:
             print(exc)
+            import traceback
+            traceback.print_exc()
             pass
 
     def render_text(self, text_to_render, font=QFont()):
@@ -693,17 +714,19 @@ class GuiOpenGLBase(QOpenGLWidget):
 
     @staticmethod
     def nearest_point(scale_factor, ats, point):
-        min_r1 = 10000
-        ind1 = -1
-        for at in range(0, len(ats)):
-            rx2 = (point[0] - scale_factor * ats[at].x) ** 2
-            ry2 = (-point[1] - scale_factor * ats[at].y) ** 2
-            rz2 = (point[2] - scale_factor * ats[at].z) ** 2
-            r = math.sqrt(rx2 + ry2 + rz2)
-            if r < min_r1:
-                min_r1 = r
-                ind1 = at
-        return ind1, min_r1
+        min_r = float("inf")
+        ind = -1
+
+        for i, atom in enumerate(ats):
+            r = np.linalg.norm(
+                point - scale_factor * atom.xyz
+            )
+
+            if r < min_r:
+                min_r = r
+                ind = i
+
+        return ind, min_r
 
     def get_atom_on_screen(self):
         point = self.get_point_in_3d(self.x_scene, self.y_scene)

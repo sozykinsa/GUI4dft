@@ -293,6 +293,8 @@ class GuiOpenGL(GuiOpenGLBase):
                     self.render_text(text_to_render)
         except Exception as exc:
             print(exc)
+            import traceback
+            traceback.print_exc()
             pass
 
     def get_atom_on_screen(self):
